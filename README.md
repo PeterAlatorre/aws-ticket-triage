@@ -62,6 +62,8 @@ python3 scripts/smoke_test.py --storage SqlServer --classifier Bedrock
 
 The live smoke test calls Bedrock once for a new ticket. The default region and inference profile are in [appsettings.json](src/TicketTriage.Api/appsettings.json). Alternative settings can be supplied through `Bedrock__Region` and `Bedrock__ModelId`.
 
+The live test passed in AWS CloudShell in Ohio (`us-east-2`) with SQL Server 2022 and Claude Haiku 4.5. A fictional duplicate invoice returned `billing` with `normal` priority. The same classification was read back from SQL Server and returned on a repeat request.
+
 ## Troubleshooting practice
 
 - **400 from the API** — check the field names and lengths. The response identifies the invalid fields.

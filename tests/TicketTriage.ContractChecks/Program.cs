@@ -20,9 +20,15 @@ Require(client.LastRequest is { } sent
     && sent.Messages[0].Content.Single().Text.Contains(ticket.Title, StringComparison.Ordinal)
     && !sent.Messages[0].Content.Single().Text.Contains(ticket.Id.ToString(), StringComparison.Ordinal));
 
+client.RespondWith($"```json\r\n{valid}\r\n```");
+Require(await classifier.ClassifyAsync(ticket, CancellationToken.None) == result);
+
 foreach (var invalid in new[]
 {
     "not JSON",
+    "```json\n```",
+    $"```json\n{valid}\n```\nAdditional text",
+    "```json\n{\"category\":\"other\"}\n```",
     """{"category":"unknown","priority":"normal","reason":"Bad category."}""",
     """{"category":"billing","priority":"urgent","reason":"Bad priority."}""",
     """{"category":"billing","priority":"normal","reason":"  "}""",

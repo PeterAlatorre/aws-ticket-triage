@@ -77,6 +77,16 @@ internal static class ClassificationOutput
 
     public static Classification Parse(string text)
     {
+        text = text.Trim();
+        if (text.StartsWith("```json", StringComparison.OrdinalIgnoreCase)
+            && text.EndsWith("\n```", StringComparison.Ordinal))
+        {
+            var openingLineEnd = text.IndexOf('\n');
+            if (openingLineEnd >= 7 && openingLineEnd < text.Length - 4
+                && text[..openingLineEnd].TrimEnd().Length == 7)
+                text = text[(openingLineEnd + 1)..^4];
+        }
+
         ModelOutput? output;
         try
         {
