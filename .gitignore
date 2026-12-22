@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/TestResults/
+.vscode/
+.idea/
+.DS_Store
+.env
+.env.*
+*.user
+
+__pycache__/
