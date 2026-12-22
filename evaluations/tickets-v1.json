@@ -1,0 +1,53 @@
+{
+  "version": "1",
+  "cases": [
+    {
+      "id": "access-normal",
+      "title": "Login issue for one account",
+      "description": "A fictional user cannot login after changing their password.",
+      "expected": {"category": "access", "priority": "normal"}
+    },
+    {
+      "id": "access-high",
+      "title": "Login outage",
+      "description": "All users cannot login to the fictional service.",
+      "expected": {"category": "access", "priority": "high"}
+    },
+    {
+      "id": "billing-normal",
+      "title": "Duplicate invoice",
+      "description": "A fictional customer received two invoices for one subscription.",
+      "expected": {"category": "billing", "priority": "normal"}
+    },
+    {
+      "id": "billing-high",
+      "title": "Invoice service outage",
+      "description": "All users cannot view or pay invoices in the fictional service.",
+      "expected": {"category": "billing", "priority": "high"}
+    },
+    {
+      "id": "integration-normal",
+      "title": "API sync delay",
+      "description": "A fictional customer's API integration stopped syncing one record.",
+      "expected": {"category": "integration", "priority": "normal"}
+    },
+    {
+      "id": "integration-high",
+      "title": "API outage",
+      "description": "All users have failing API requests to the fictional service.",
+      "expected": {"category": "integration", "priority": "high"}
+    },
+    {
+      "id": "other-normal-ambiguous",
+      "title": "Question about invoices",
+      "description": "A fictional customer asks where to find general product documentation, not help with an invoice.",
+      "expected": {"category": "other", "priority": "normal"}
+    },
+    {
+      "id": "other-high-ambiguous",
+      "title": "Service unavailable",
+      "description": "Every customer is unable to use the fictional service; the cause is unknown.",
+      "expected": {"category": "other", "priority": "high"}
+    }
+  ]
+}
