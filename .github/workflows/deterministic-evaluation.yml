@@ -11,6 +11,7 @@ permissions:
 jobs:
   evaluate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -52,7 +53,7 @@ jobs:
 
           ready=false
           for _ in {1..30}; do
-            if curl --fail --silent http://127.0.0.1:5107/health >/dev/null; then
+            if health=$(curl --fail --silent --max-time 2 http://127.0.0.1:5107/health); then
               ready=true
               break
             fi
@@ -71,6 +72,13 @@ jobs:
               echo "- Mode: Demo classifier / Memory storage (synthetic; no Bedrock calls)"
               echo "- Result: failed (API startup)"
             } >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          if ! python -c 'import json, sys; assert json.load(sys.stdin) == {"status": "alive", "storage": "Memory", "classifier": "Demo"}' <<<"$health"; then
+            echo "The API health check did not confirm Demo classification and Memory storage."
+            printf '{"status":"unexpected_api_mode"}\n' >"$report"
+            printf '## Demo evaluation\n\n- Result: failed (unexpected API mode)\n' >>"$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
