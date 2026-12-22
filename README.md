@@ -81,6 +81,25 @@ The JSON report includes each case's expected and actual labels, reported classi
 
 Exit status is 0 when there are no invalid classifications or errors and both accuracy thresholds are met; 1 when these checks fail; and 2 for setup, dataset, or health-check errors. Thresholds default to 0 and accept values from 0 to 1. Save and compare reports from the same dataset version and configuration, or set thresholds based on a reviewed baseline; a label mismatch alone does not fail the default run. `--dataset` selects another versioned JSON set and `--url` selects the API. The API limits classification to 12 requests per minute, so wait for the window to reset between runs; a 429 is reported as an error. Each run creates tickets in the configured store.
 
+GitHub Actions runs the contract checks, Python evaluator tests, and this end-to-end evaluation on pull requests and pushes to `main`. To reproduce the CI checks locally, start the API in one terminal with explicit demo settings:
+
+```bash
+ASPNETCORE_ENVIRONMENT=Development Storage__Mode=Memory Classifier__Mode=Demo \
+  dotnet run --project src/TicketTriage.Api --no-launch-profile --urls http://127.0.0.1:5107
+```
+
+Then run these checks in another terminal:
+
+```bash
+dotnet restore tests/TicketTriage.ContractChecks --locked-mode
+dotnet run --project tests/TicketTriage.ContractChecks --no-restore
+python3 -m unittest discover -s tests -p 'test_evaluate.py' -v
+python3 scripts/evaluate.py --url http://127.0.0.1:5107 \
+  --min-category-accuracy 0.875 --min-priority-accuracy 0.875
+```
+
+The workflow's integration evaluation uses only the local deterministic demo classifier, in-memory storage, and synthetic dataset. Its category and priority gates each require at least 7 of 8 cases; it makes no paid API calls and performs no deployments.
+
 This tiny, hand-labeled set and deterministic demo are regression checks, not evidence of production accuracy, fairness, robustness, or Bedrock performance. The fixture simulates API responses rather than invoking a model, and the adapter checks stub the SDK. A real Bedrock evaluation is optional: configure and start the API in Bedrock mode as described below, then explicitly run `python3 scripts/evaluate.py --allow-bedrock`. It incurs inference charges and requires authorized credentials; use only fictional data. Results and latency can vary with the model, configuration, and environment.
 
 ## Run Claude on Bedrock

@@ -1,0 +1,132 @@
+name: Deterministic demo evaluation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: 3.x
+
+      - name: Restore projects
+        run: |
+          dotnet restore src/TicketTriage.Api --locked-mode
+          dotnet restore tests/TicketTriage.ContractChecks --locked-mode
+
+      - name: Run .NET contract checks
+        run: dotnet run --project tests/TicketTriage.ContractChecks --no-restore
+
+      - name: Run Python evaluator tests
+        run: python -m unittest discover -s tests -p 'test_evaluate.py' -v
+
+      - name: Evaluate the real API in Demo and Memory mode
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          Storage__Mode: Memory
+          Classifier__Mode: Demo
+        shell: bash
+        run: |
+          set -euo pipefail
+          api_log="$RUNNER_TEMP/ticket-triage-api.log"
+          report="$RUNNER_TEMP/ticket-evaluation.json"
+          dotnet src/TicketTriage.Api/bin/Debug/net10.0/TicketTriage.Api.dll \
+            --urls http://127.0.0.1:5107 >"$api_log" 2>&1 &
+          api_pid=$!
+          cleanup() {
+            kill "$api_pid" 2>/dev/null || true
+            wait "$api_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for _ in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:5107/health >/dev/null; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$api_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != true ]]; then
+            echo "The API did not start; API log follows:"
+            cat "$api_log"
+            printf '{"status":"api_startup_failed"}\n' >"$report"
+            {
+              echo "## Demo evaluation (dataset v1)"
+              echo
+              echo "- Mode: Demo classifier / Memory storage (synthetic; no Bedrock calls)"
+              echo "- Result: failed (API startup)"
+            } >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          set +e
+          python scripts/evaluate.py --url http://127.0.0.1:5107 \
+            --min-category-accuracy 0.875 --min-priority-accuracy 0.875 >"$report"
+          evaluation_status=$?
+          set -e
+
+          python - "$report" "$GITHUB_STEP_SUMMARY" "$evaluation_status" <<'PY'
+          import json
+          import sys
+
+          report_path, summary_path, status = sys.argv[1], sys.argv[2], int(sys.argv[3])
+          try:
+              with open(report_path, encoding="utf-8") as file:
+                  report = json.load(file)
+          except (json.JSONDecodeError, OSError):
+              report = {"status": "evaluation_failed", "exit_code": status}
+              with open(report_path, "w", encoding="utf-8") as file:
+                  json.dump(report, file)
+              with open(summary_path, "a", encoding="utf-8") as file:
+                  file.write("## Demo evaluation (dataset v1)\n\n")
+                  file.write("- Mode: Demo classifier / Memory storage (synthetic; no Bedrock calls)\n")
+                  file.write(f"- Result: failed (evaluator exit code {status})\n")
+              sys.exit(status or 1)
+          api = report["api"]
+          summary = report["summary"]
+          if api != {"storage": "Memory", "classifier": "Demo"}:
+              status = 1
+              mode = f"Unexpected mode: {api['classifier']} / {api['storage']}"
+          else:
+              mode = "Demo classifier / Memory storage (synthetic; no Bedrock calls)"
+          with open(summary_path, "a", encoding="utf-8") as file:
+              file.write(f"## Demo evaluation (dataset v{report['dataset_version']})\n\n")
+              file.write(f"- Mode: {mode}\n")
+              file.write(
+                  f"- Category: {summary['category_correct']}/{summary['total']} "
+                  f"({summary['category_accuracy']:.1%})\n"
+              )
+              file.write(
+                  f"- Priority: {summary['priority_correct']}/{summary['total']} "
+                  f"({summary['priority_accuracy']:.1%})\n"
+              )
+              file.write(
+                  f"- Invalid classifications: {summary['invalid_classifications']}; "
+                  f"errors: {summary['errors']}\n"
+              )
+              file.write(f"- Result: {'passed' if status == 0 else 'failed'}\n")
+          sys.exit(status)
+          PY
+
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ticket-evaluation
+          path: ${{ runner.temp }}/ticket-evaluation.json
+          if-no-files-found: warn
