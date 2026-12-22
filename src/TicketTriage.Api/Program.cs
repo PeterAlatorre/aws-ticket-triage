@@ -54,8 +54,7 @@ switch (classifier)
         builder.Services.AddSingleton<IAmazonBedrockRuntime>(_ =>
             new AmazonBedrockRuntimeClient(RegionEndpoint.GetBySystemName(region)));
         builder.Services.AddSingleton<ITicketClassifier>(services => new BedrockTicketClassifier(
-            services.GetRequiredService<IAmazonBedrockRuntime>(), model,
-            services.GetRequiredService<ILogger<BedrockTicketClassifier>>()));
+            services.GetRequiredService<IAmazonBedrockRuntime>(), model));
         break;
     default:
         throw new InvalidOperationException("Classifier:Mode must be Demo or Bedrock.");
@@ -106,7 +105,9 @@ app.MapPost("/tickets/{id:guid}/classification", async Task<IResult> (
     Classification suggestion;
     try
     {
-        suggestion = await triage.ClassifyAsync(ticket, deadline.Token);
+        suggestion = await ClassificationTelemetry.ClassifyAsync(triage,
+            classifier == "Demo" ? ClassifierSource.Demo : ClassifierSource.Bedrock,
+            ticket, deadline.Token, ct, logger);
     }
     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
     {
@@ -114,7 +115,6 @@ app.MapPost("/tickets/{id:guid}/classification", async Task<IResult> (
     }
     catch (Exception ex) when (ex is ClassificationException or AmazonClientException)
     {
-        logger.LogWarning("Classification failed for {TicketId} ({ErrorType})", id, ex.GetType().Name);
         return Results.Problem("Classification is temporarily unavailable.", statusCode: 502);
     }
 

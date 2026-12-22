@@ -6,7 +6,7 @@ using Amazon.Runtime;
 namespace TicketTriage;
 
 internal sealed class BedrockTicketClassifier(
-    IAmazonBedrockRuntime client, string modelId, ILogger<BedrockTicketClassifier> logger) : ITicketClassifier
+    IAmazonBedrockRuntime client, string modelId) : ITicketClassifier
 {
     public async Task<Classification> ClassifyAsync(Ticket ticket, CancellationToken ct)
     {
@@ -37,9 +37,8 @@ internal sealed class BedrockTicketClassifier(
         {
             response = await client.ConverseAsync(request, ct);
         }
-        catch (AmazonServiceException ex)
+        catch (AmazonServiceException)
         {
-            logger.LogWarning("Bedrock classification failed with code {Code}", ex.ErrorCode);
             throw new ClassificationException("Bedrock could not complete the classification.");
         }
 

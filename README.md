@@ -43,7 +43,25 @@ dotnet restore tests/TicketTriage.ContractChecks --locked-mode
 dotnet run --project tests/TicketTriage.ContractChecks --no-restore
 ```
 
-The checks substitute the SDK response and exercise the request payload, valid JSON, invalid categories and priorities, and truncated output.
+The checks substitute the SDK response and exercise the request payload, valid JSON, invalid categories and priorities, truncated output, and classification telemetry (including provider failures and cancellation).
+
+## Local diagnostics
+
+The API writes structured JSON logs to stdout. Start the demo and run the smoke test using only fictional data; a classification log looks like this (the trace and duration vary):
+
+```json
+{"Category":"Program","Message":"Classification completed: source=demo result=success durationMs=0.1941 traceId=43433daf662543d39b5b00ddf615fc50","State":{"Source":"demo","Result":"success","DurationMs":0.1941,"TraceId":"43433daf662543d39b5b00ddf615fc50"}}
+```
+
+`TraceId` is the current ASP.NET activity trace ID when available; it is for log correlation, not a metric dimension. The classification event does not include ticket IDs, content, prompts, model output, provider exceptions or credentials. Avoid adding those to logs or metric tags, and use synthetic data for local checks.
+
+To inspect live metrics locally, install the [.NET dotnet-counters tool](https://learn.microsoft.com/dotnet/core/diagnostics/dotnet-counters) if needed. While the API is running, find its PID with `dotnet-counters ps`, then run:
+
+```bash
+dotnet-counters monitor --process-id <PID> --counters TicketTriage.Classification
+```
+
+Run the smoke test or evaluation in another terminal while monitoring. The `TicketTriage.Classification` meter exposes `ticket.classification.attempts` (counter) and `ticket.classification.duration` (histogram, milliseconds). Both have only `source` (`demo` or `bedrock`) and `result` (`success`, `failure`, `timeout`, or `canceled`) tags. These signals measure classifier invocations, not end-to-end HTTP latency or persistence; missing tickets, rejected requests and previously saved classifications do not invoke the classifier. A dashboard could show attempt rate, failure/timeout/cancellation rates and duration percentiles by source. Success means the classifier returned a suggestion, not that it was saved or accurate.
 
 ## Evaluate classification quality
 
@@ -87,7 +105,7 @@ The live test passed in AWS CloudShell in Ohio (`us-east-2`) with SQL Server 202
 ## Troubleshooting practice
 
 - **400 from the API** — check the field names and lengths. The response identifies the invalid fields.
-- **502 during classification** — review the application logs for a Bedrock error code, then check IAM permissions, Anthropic model access and the selected region/profile. The ticket can still be read and classification can be retried.
+- **502 during classification** — check the classification failure signal, IAM permissions, Anthropic model access and the selected region/profile. Provider error details are not logged. The ticket can still be read and classification can be retried.
 - **504 during classification** — check the Bedrock call and try again. The API bounds inference time to 20 seconds.
 - **SQL connection errors** — check connection details, network access and database permissions. A successful liveness response does not verify SQL Server or Bedrock.
 
