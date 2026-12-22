@@ -45,6 +45,26 @@ dotnet run --project tests/TicketTriage.ContractChecks --no-restore
 
 The checks substitute the SDK response and exercise the request payload, valid JSON, invalid categories and priorities, and truncated output.
 
+## Evaluate classification quality
+
+The versioned [synthetic ticket set](evaluations/tickets-v1.json) covers all four categories and both priorities, including deliberately ambiguous cases. Expected labels are editorial judgments, not ground truth. The evaluator creates a fresh ticket per case and sends only its title and description to the API; expected labels stay in the local report.
+
+Start the default local demo as above, then run:
+
+```bash
+python3 scripts/evaluate.py --min-category-accuracy 0.875 --min-priority-accuracy 0.875 > /tmp/ticket-evaluation.json
+cat /tmp/ticket-evaluation.json
+python3 -m unittest discover -s tests -p 'test_evaluate.py' -v
+```
+
+The demo rules yield 7/8 category and 7/8 priority on v1: the ambiguous documentation question matches `invoice`, and the broad outage does not contain the exact phrase `all users`. The offline HTTP fixture checks the report, rejected and incomplete responses, thresholds, and opt-in without AWS. Existing Bedrock adapter contract checks separately exercise malformed and truncated model output.
+
+The JSON report includes each case's expected and actual labels, reported classifier source, status, and classification HTTP request latency in milliseconds (not ticket creation). Each accuracy is correct valid classifications divided by **all** cases, so errors and invalid classifications count as incorrect for both labels. `invalid_classifications` counts malformed or incomplete successful API responses and responses whose source differs from the classifier reported by the health endpoint; `errors` includes HTTP and transport failures. A 502 can mean invalid model output **or** another classifier failure and cannot be distinguished from the API response. Latency is an individual end-to-end observation, not a benchmark.
+
+Exit status is 0 when there are no invalid classifications or errors and both accuracy thresholds are met; 1 when these checks fail; and 2 for setup, dataset, or health-check errors. Thresholds default to 0 and accept values from 0 to 1. Save and compare reports from the same dataset version and configuration, or set thresholds based on a reviewed baseline; a label mismatch alone does not fail the default run. `--dataset` selects another versioned JSON set and `--url` selects the API. The API limits classification to 12 requests per minute, so wait for the window to reset between runs; a 429 is reported as an error. Each run creates tickets in the configured store.
+
+This tiny, hand-labeled set and deterministic demo are regression checks, not evidence of production accuracy, fairness, robustness, or Bedrock performance. The fixture simulates API responses rather than invoking a model, and the adapter checks stub the SDK. A real Bedrock evaluation is optional: configure and start the API in Bedrock mode as described below, then explicitly run `python3 scripts/evaluate.py --allow-bedrock`. It incurs inference charges and requires authorized credentials; use only fictional data. Results and latency can vary with the model, configuration, and environment.
+
 ## Run Claude on Bedrock
 
 Use an AWS account you control with short-lived credentials available to the AWS SDK's default credential chain. Complete Anthropic's first-time access form if required. Grant `bedrock:InvokeModel` for the chosen inference profile and its destinations. This setting uses a US cross-Region profile. Use synthetic inputs only. Bedrock charges for inference. [Model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html) · [Claude model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html) · [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/)
