@@ -60,7 +60,7 @@ def load_dataset(path):
     return dataset
 
 
-def valid_classification(value):
+def valid_classification(value, expected_source):
     return (isinstance(value, dict)
             and isinstance(value.get("category"), str)
             and isinstance(value.get("priority"), str)
@@ -68,10 +68,11 @@ def valid_classification(value):
             and value.get("priority") in PRIORITIES
             and isinstance(value.get("reason"), str)
             and 1 <= len(value["reason"].strip()) <= 240
-            and isinstance(value.get("source"), str) and bool(value["source"].strip()))
+            and value.get("source") == expected_source)
 
 
 def evaluate(base_url, dataset, health):
+    expected_source = health["classifier"].lower()
     results = []
     for case in dataset["cases"]:
         result = {"id": case["id"], "expected": case["expected"], "actual": None,
@@ -98,8 +99,8 @@ def evaluate(base_url, dataset, health):
                     else:
                         classification = response.get("classification") if isinstance(response, dict) else None
                         if isinstance(classification, dict):
-                            result["actual"] = {key: classification.get(key) for key in ("category", "priority")}
-                        result["status"] = "ok" if valid_classification(classification) else "invalid_classification"
+                            result["actual"] = {key: classification.get(key) for key in ("category", "priority", "source")}
+                        result["status"] = "ok" if valid_classification(classification, expected_source) else "invalid_classification"
         except (urllib.error.URLError, TimeoutError, OSError):
             result["status"] = "request_error"
         results.append(result)

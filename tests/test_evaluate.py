@@ -56,11 +56,13 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.send_json(502, {"detail": "Classification is temporarily unavailable."})
             return
         classification = {
-            "correct": {"category": "access", "priority": "normal", "reason": "Fixture", "source": "demo"},
-            "wrong": {"category": "access", "priority": "high", "reason": "Fixture", "source": "demo"},
-            "invalid": {"category": ["unknown"], "priority": "urgent", "reason": "Fixture", "source": "demo"},
+            "correct": {"category": "access", "priority": "normal", "reason": "Fixture"},
+            "wrong": {"category": "access", "priority": "high", "reason": "Fixture"},
+            "invalid": {"category": ["unknown"], "priority": "urgent", "reason": "Fixture"},
             "incomplete": {"category": "other"},
         }[title]
+        if "reason" in classification:
+            classification["source"] = self.server.source_override or self.server.classifier.lower()
         self.send_json(200, {"classification": classification})
 
 
@@ -81,6 +83,7 @@ class EvaluationChecks(unittest.TestCase):
         self.server.tickets = {}
         self.server.payloads = []
         self.server.classifier = "Demo"
+        self.server.source_override = None
 
     def run_cli(self, cases, *args):
         with tempfile.TemporaryDirectory() as directory:
@@ -105,7 +108,8 @@ class EvaluationChecks(unittest.TestCase):
         self.assertEqual([case["status"] for case in report["cases"]],
                          ["ok", "ok", "invalid_classification", "invalid_classification",
                           "classification_http_502"])
-        self.assertEqual(report["cases"][1]["actual"], {"category": "access", "priority": "high"})
+        self.assertEqual(report["cases"][1]["actual"],
+                         {"category": "access", "priority": "high", "source": "demo"})
         self.assertTrue(all(case["latency_ms"] >= 0 for case in report["cases"]))
         self.assertEqual(self.server.payloads,
                          [{"title": case["title"], "description": case["description"]} for case in CASES])
@@ -130,6 +134,17 @@ class EvaluationChecks(unittest.TestCase):
         self.assertEqual(self.server.payloads, [])
         process = self.run_cli(CASES[:1], "--allow-bedrock")
         self.assertEqual(process.returncode, 0, process.stderr)
+
+    def test_classifier_source_must_match_health(self):
+        self.server.classifier = "Bedrock"
+        self.server.source_override = "demo"
+        process = self.run_cli(CASES[:1], "--allow-bedrock")
+        self.assertEqual(process.returncode, 1, process.stderr)
+        report = json.loads(process.stdout)
+        self.assertEqual(report["summary"]["invalid_classifications"], 1)
+        self.assertEqual(report["summary"]["category_correct"], 0)
+        self.assertEqual(report["cases"][0]["actual"]["source"], "demo")
+        self.assertEqual(report["cases"][0]["status"], "invalid_classification")
 
     def test_invalid_dataset_does_not_send_requests(self):
         invalid = dict(CASES[0], expected={"category": [], "priority": "normal"})
